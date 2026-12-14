@@ -103,8 +103,13 @@ reg query ... -> The system was unable to find the specified registry value.
 - **Dashboard and tray (H)**: not started. Only the read-only agent page exists.
 - **Installer, portable build, PowerShell module, site deployment (J, K)**: not
   started. The static site file predates this session and is unchanged.
-- **CI**: workflow added; its first green run is verified after the first push
-  and recorded in the commit that follows it.
+- **CI cannot run yet: GitHub Actions is disabled for the account.** The workflow
+  is committed and active (id 452867395), but the first push produced no run and
+  a manual dispatch returned `HTTP 422: Actions has been disabled for this user`.
+  Every command the workflow runs was executed locally and passed: build, clippy
+  with `-D warnings`, the full test suite, and the CLI smoke run (snapshot,
+  snapshots, health, audit --verify). Turning Actions back on is an account
+  setting only the owner can change.
 
 ## DEMANDS.md coverage (estimate, not a measurement)
 
