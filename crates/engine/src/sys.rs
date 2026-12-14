@@ -8,8 +8,17 @@
 
 use std::collections::BTreeMap;
 
+/// Battery and wall-power state as Windows reports it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PowerStatus {
+    pub on_ac: bool,
+    pub battery_percent: Option<u8>,
+    pub charging: bool,
+}
+
 #[cfg(windows)]
 mod imp {
+    use super::PowerStatus;
     use std::collections::BTreeMap;
     use std::ffi::c_void;
 
@@ -64,8 +73,19 @@ mod imp {
         fn CloseServiceHandle(handle: Handle) -> i32;
     }
 
+    #[repr(C)]
+    struct SystemPowerStatus {
+        ac_line_status: u8,
+        battery_flag: u8,
+        battery_life_percent: u8,
+        system_status_flag: u8,
+        battery_life_time: u32,
+        battery_full_life_time: u32,
+    }
+
     #[link(name = "kernel32")]
     extern "system" {
+        fn GetSystemPowerStatus(status: *mut SystemPowerStatus) -> i32;
         fn GetDiskFreeSpaceExW(
             directory_name: *const u16,
             free_bytes_available: *mut u64,
@@ -195,6 +215,33 @@ mod imp {
         Ok(out)
     }
 
+    pub fn power_status() -> Result<PowerStatus, String> {
+        let mut status = SystemPowerStatus {
+            ac_line_status: 255,
+            battery_flag: 255,
+            battery_life_percent: 255,
+            system_status_flag: 0,
+            battery_life_time: 0,
+            battery_full_life_time: 0,
+        };
+        let ok = unsafe { GetSystemPowerStatus(&mut status) };
+        if ok == 0 {
+            return Err(format!(
+                "GetSystemPowerStatus failed: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        Ok(PowerStatus {
+            on_ac: status.ac_line_status == 1,
+            battery_percent: if status.battery_life_percent == 255 {
+                None
+            } else {
+                Some(status.battery_life_percent)
+            },
+            charging: status.battery_flag & 0x8 != 0,
+        })
+    }
+
     /// `(free_bytes, total_bytes)` for a drive or folder.
     pub fn disk_space(path: &str) -> Result<(u64, u64), String> {
         let wide_path = wide(path);
@@ -245,6 +292,16 @@ pub fn disk_space(_path: &str) -> Result<(u64, u64), String> {
 
 pub fn is_windows() -> bool {
     cfg!(windows)
+}
+
+#[cfg(windows)]
+pub fn power_status() -> Result<PowerStatus, String> {
+    imp::power_status()
+}
+
+#[cfg(not(windows))]
+pub fn power_status() -> Result<PowerStatus, String> {
+    Err("power status is only implemented on Windows".to_string())
 }
 
 #[cfg(test)]

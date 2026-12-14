@@ -247,6 +247,44 @@ live, 5 MCP protocol, 1 agent HTTP), clippy clean.
 
 **Not built:** automation rules (triggers, conditions, cooldowns, simulation,
 quiet hours). That is the next milestone.
+## Automation rules (seventh milestone)
+
+`automation` adds rules as data: an `every-hours` trigger, conditions (`on-ac`,
+`battery-at-least <percent>`, own `outside-quiet-hours` window), and an action
+that is deliberately non-destructive: take a snapshot, or send a notification.
+Cleanup is not an action, so no automation can delete anything on its own.
+
+- `simulate` is pure: it answers what a rule would do now and why, with no side
+effects, and it is covered by tests for fresh rules, cooldown, global quiet
+hours, AC and battery conditions, a wrapped-midnight window, and a disabled rule.
+- `run_due` executes only due rules, records `last_run` in migration 0004, and
+  writes an audit entry per run with the reasons that allowed it.
+- Battery and wall power come from `GetSystemPowerStatus` through hand-declared
+  FFI, so no window and no extra dependency.
+
+Live run on the machine:
+
+```
+list: nightly-snapshot every 6h when on wall power; heartbeat every 1h when battery >= 20%
+simulate: nightly-snapshot WOULD RUN (on wall power); heartbeat skipped (no battery)
+run 1: 2 checked, 1 ran -> snapshot 1; heartbeat skipped (no battery)
+run 2: 0 ran -> cooldown: 360 more minute(s); heartbeat skipped (no battery)
+audit: chain ok, 2 entries (automation.run, snapshot.create)
+quiet-hours check: with [22,7] configured at 03:00 both rules reported
+  "quiet hours: local hour 03:00 is inside 22:00-07:00"
+```
+
+The snapshot in that run held 0 items because the test config turns every
+capture source off on purpose; it proves the action ran and the audit trail,
+not the capture (which the earlier milestones prove with 1733 items).
+
+Test totals: **86 tests, 0 failures** (75 engine unit, 3 rollback live, 2 watchdog
+live, 5 MCP protocol, 1 agent). Clippy clean.
+
+**Not built:** watchdog-driven triggers (only the schedule trigger), `idle for N
+minutes` conditions, and a scheduled runner outside the CLI (`ofg automations
+run` is still manual or driven by an external scheduler).
+
 ## What is built
 
 - `crates/engine` - capture (registry, services, drivers, environment, Run keys,

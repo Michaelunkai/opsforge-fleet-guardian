@@ -20,6 +20,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (1, include_str!("../migrations/0001_init.sql")),
     (2, include_str!("../migrations/0002_plans.sql")),
     (3, include_str!("../migrations/0003_incidents.sql")),
+    (4, include_str!("../migrations/0004_automation.sql")),
 ];
 
 pub struct Store {
@@ -505,6 +506,31 @@ fn map_incident(row: &rusqlite::Row<'_>) -> rusqlite::Result<crate::watchdog::In
     })
 }
 
+impl Store {
+    pub fn automation_last_run(&self, rule_id: &str) -> Result<Option<i64>> {
+        self.conn
+            .query_row(
+                "SELECT last_run FROM automation_state WHERE rule_id = ?1",
+                params![rule_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| OfgError::store(e.to_string()))
+    }
+
+    pub fn record_automation_run(&mut self, rule_id: &str, at: i64, detail: &str) -> Result<()> {
+        self.conn
+            .execute(
+                "INSERT INTO automation_state (rule_id, last_run, last_detail)
+                 VALUES (?1, ?2, ?3)
+                 ON CONFLICT(rule_id) DO UPDATE SET last_run = ?2, last_detail = ?3",
+                params![rule_id, at, detail],
+            )
+            .map_err(|e| OfgError::store(format!("record automation run: {e}")))?;
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod store_tests {
     use super::*;
@@ -523,12 +549,12 @@ mod store_tests {
         let path = dir.path().join("fleet.db");
         {
             let store = Store::open(&path).expect("open");
-            assert_eq!(store.schema_version().expect("version"), 3);
+            assert_eq!(store.schema_version().expect("version"), 4);
         }
         let mut store = Store::open(&path).expect("reopen");
-        assert_eq!(store.schema_version().expect("version"), 3);
+        assert_eq!(store.schema_version().expect("version"), 4);
         store.migrate().expect("re-running migrations is a no-op");
-        assert_eq!(store.schema_version().expect("version"), 3);
+        assert_eq!(store.schema_version().expect("version"), 4);
     }
 
     #[test]

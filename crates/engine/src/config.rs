@@ -41,6 +41,10 @@ pub struct WatchConfig {
     pub watchdogs: Vec<crate::watchdog::WatchRule>,
     /// Where incidents are delivered. Empty means nothing is sent anywhere.
     pub notify: crate::notify::NotifierConfig,
+    /// Automation rules. Empty means nothing runs on its own.
+    pub automations: Vec<crate::automation::AutomationRule>,
+    /// Local hours when nothing automated runs, e.g. [22, 7].
+    pub quiet_hours: Option<(u8, u8)>,
 }
 
 impl Default for WatchConfig {
@@ -58,6 +62,8 @@ impl Default for WatchConfig {
             protected_services: Vec::new(),
             watchdogs: Vec::new(),
             notify: Default::default(),
+            automations: Vec::new(),
+            quiet_hours: None,
         }
     }
 }

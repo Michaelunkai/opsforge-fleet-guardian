@@ -38,6 +38,16 @@ struct Cli {
 }
 
 #[derive(Subcommand, Debug)]
+enum AutomationAction {
+    /// Show the configured rules
+    List,
+    /// Show what each rule would do right now
+    Simulate,
+    /// Run the rules that are due
+    Run,
+}
+
+#[derive(Subcommand, Debug)]
 enum DriversAction {
     /// Write a JSON backup of every driver on this machine
     Backup {
@@ -147,6 +157,11 @@ enum Command {
     Drivers {
         #[command(subcommand)]
         action: DriversAction,
+    },
+    /// Automation rules: list, simulate and run what is due
+    Automations {
+        #[command(subcommand)]
+        action: AutomationAction,
     },
     /// Safe disk cleanup: scan regenerable locations, then delete only what you approve
     Cleanup {
@@ -694,6 +709,95 @@ applying creates a System Restore point first. Re-run with --approve {} to apply
                             entry.in_backup.as_deref().unwrap_or("<absent>"),
                             entry.live.as_deref().unwrap_or("<absent>")
                         );
+                    }
+                    Ok(())
+                }
+            }
+        }
+        Command::Automations { action } => {
+            let cfg = WatchConfig::load_or_default();
+            match action {
+                AutomationAction::List => {
+                    if json {
+                        print_json(&cfg.automations)?;
+                        return Ok(());
+                    }
+                    if cfg.automations.is_empty() {
+                        println!("no automation rules in {}", opsforge_engine::config::config_path().display());
+                        return Ok(());
+                    }
+                    for rule in &cfg.automations {
+                        println!(
+                            "  {} [{}]  every {}h, {} condition(s), {}",
+                            rule.id,
+                            if rule.enabled { "on" } else { "off" },
+                            match rule.trigger { opsforge_engine::automation::Trigger::EveryHours { hours } => hours },
+                            rule.conditions.len(),
+                            rule.action.describe()
+                        );
+                        for condition in &rule.conditions {
+                            println!("      when {}", condition.describe());
+                        }
+                    }
+                    Ok(())
+                }
+                AutomationAction::Simulate => {
+                    let store = open_store(db)?;
+                    if cfg.automations.is_empty() {
+                        println!("no automation rules configured");
+                        return Ok(());
+                    }
+                    let now = timefmt::now_unix();
+                    let lines: Vec<(String, String)> = cfg
+                        .automations
+                        .iter()
+                        .map(|rule| {
+                            let last = store.automation_last_run(&rule.id).unwrap_or(None);
+                            let env = opsforge_engine::automation::environment(now, cfg.quiet_hours, last);
+                            let sim = opsforge_engine::automation::simulate(rule, &env);
+                            (
+                                rule.id.clone(),
+                                format!(
+                                    "{}  {}",
+                                    if sim.run { "WOULD RUN" } else { "skipped   " },
+                                    sim.reasons.join("; ")
+                                ),
+                            )
+                        })
+                        .collect();
+                    if json {
+                        print_json(&lines)?;
+                        return Ok(());
+                    }
+                    for (id, line) in lines {
+                        println!("  {id}: {line}");
+                    }
+                    Ok(())
+                }
+                AutomationAction::Run => {
+                    let mut store = open_store(db)?;
+                    let report = opsforge_engine::automation::run_due(
+                        &mut store,
+                        &cfg.automations,
+                        &cfg,
+                        &cfg.notify,
+                        cfg.quiet_hours,
+                    )?;
+                    if json {
+                        print_json(&report)?;
+                        return Ok(());
+                    }
+                    println!(
+                        "automations: {} checked, {} ran, {} skipped",
+                        report.checked,
+                        report.ran.len(),
+                        report.skipped.len()
+                    );
+                    for run in &report.ran {
+                        println!("  ran {}: {}", run.rule_id, run.detail);
+                    }
+                    for skip in &report.skipped {
+                        println!("  skipped {skip}");
                     }
                     Ok(())
                 }

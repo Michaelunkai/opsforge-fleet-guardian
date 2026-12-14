@@ -40,6 +40,15 @@ pub fn human_age(ts: i64, now: i64) -> String {
     format!("{}d ago", hours / 24)
 }
 
+/// Local hour of day (0-23) for a Unix timestamp.
+pub fn local_hour(ts: i64) -> u8 {
+    Local
+        .timestamp_opt(ts, 0)
+        .single()
+        .map(|d| chrono::Timelike::hour(&d) as u8)
+        .unwrap_or(0)
+}
+
 pub fn parse_iso_utc(s: &str) -> Option<i64> {
     DateTime::parse_from_rfc3339(s)
         .ok()

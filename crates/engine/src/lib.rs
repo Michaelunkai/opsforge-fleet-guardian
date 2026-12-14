@@ -6,6 +6,7 @@
 //! hold no logic of their own.
 
 pub mod audit;
+pub mod automation;
 pub mod capture;
 pub mod cleanup;
 pub mod config;
