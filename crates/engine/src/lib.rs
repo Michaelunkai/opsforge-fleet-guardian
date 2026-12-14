@@ -7,6 +7,7 @@
 
 pub mod audit;
 pub mod capture;
+pub mod cleanup;
 pub mod config;
 pub mod diff;
 pub mod driver_ops;

@@ -213,6 +213,40 @@ registry, but it has not run against a real driver.
 Test totals: **76 tests, 0 failures** (65 engine unit, 3 rollback live, 2 watchdog
 live, 5 MCP protocol, 1 agent HTTP), clippy clean.
 
+## Safe disk cleanup (sixth milestone)
+
+`cleanup` scans a fixed allowlist of regenerable locations only: user temp,
+crash dumps, thumbnail cache, Windows temp and the update download cache. There
+is no way to point it at anything else: `scan_allowlist` takes an explicit list
+and the CLI never passes a user path. Files newer than `min_age_hours` (default
+1) are skipped so an in-flight download is not pulled out from under its owner.
+Deleting requires a token computed from the exact candidate list; a wrong token
+returns `approval_required` and deletes nothing.
+
+A real safety bug was found and fixed during this milestone: the first version
+produced one candidate per folder and would have deleted fresh files inside it.
+Candidates are now per file, and the test that caught it is still in the suite.
+
+Live scan on the machine:
+
+```
+cleanup scan: 38 location(s), 32154928 bytes in 38 file(s) are regenerable
+  free now: 1761.59 GB of 1861.57 GB
+  update-download-cache  12.96 MB  risk medium
+  windows-temp            3.22 MB  risk medium
+  thumbnail-cache         1.00 MB  risk low
+```
+
+Proven on a real sandbox folder the tests create: two old files are counted
+(6144 bytes), a fresh file is skipped with a note, a wrong token deletes
+nothing, and the approved token deletes exactly the two files and reports the
+bytes. Nothing on the owner's machine was deleted.
+
+Test totals: **79 tests, 0 failures** (68 engine unit, 3 rollback live, 2 watchdog
+live, 5 MCP protocol, 1 agent HTTP), clippy clean.
+
+**Not built:** automation rules (triggers, conditions, cooldowns, simulation,
+quiet hours). That is the next milestone.
 ## What is built
 
 - `crates/engine` - capture (registry, services, drivers, environment, Run keys,

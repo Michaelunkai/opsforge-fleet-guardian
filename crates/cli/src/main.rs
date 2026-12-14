@@ -148,6 +148,21 @@ enum Command {
         #[command(subcommand)]
         action: DriversAction,
     },
+    /// Safe disk cleanup: scan regenerable locations, then delete only what you approve
+    Cleanup {
+        /// Scan only, with a before/after size report and an approval token
+        #[arg(long)]
+        scan: bool,
+        /// Only these categories (comma separated)
+        #[arg(long)]
+        only: Option<String>,
+        /// The token printed by the scan
+        #[arg(long)]
+        approve: Option<String>,
+        /// Ignore files modified in the last N hours (default 1)
+        #[arg(long, default_value_t = 1)]
+        min_age_hours: i64,
+    },
     /// Send a test notification through the configured channels
     Notify {
         /// Send to the configured channels (default: report the configuration)
@@ -683,6 +698,71 @@ applying creates a System Restore point first. Re-run with --approve {} to apply
                     Ok(())
                 }
             }
+        }
+        Command::Cleanup {
+            scan: scan_only,
+            only,
+            approve,
+            min_age_hours,
+        } => {
+            let categories: Vec<String> = only
+                .as_deref()
+                .map(|list| list.split(',').map(|s| s.trim().to_string()).collect())
+                .unwrap_or_default();
+            let report = opsforge_engine::cleanup::scan(&[], min_age_hours)?;
+            let token = opsforge_engine::cleanup::plan_token(&report);
+            if scan_only || approve.is_none() {
+                if json {
+                    print_json(&report)?;
+                    return Ok(());
+                }
+                println!(
+                    "cleanup scan: {} location(s), {} bytes in {} file(s) are regenerable",
+                    report.candidates.len(),
+                    report.total_bytes,
+                    report.total_files
+                );
+                println!(
+                    "  free now: {:.2} GB of {:.2} GB",
+                    report.free_bytes as f64 / 1_073_741_824.0,
+                    report.total_disk_bytes as f64 / 1_073_741_824.0
+                );
+                for candidate in &report.candidates {
+                    println!(
+                        "  {:<22} {:>10.2} MB  {:>6} files  risk {}",
+                        candidate.category,
+                        candidate.bytes as f64 / 1_048_576.0,
+                        candidate.files,
+                        candidate.risk
+                    );
+                }
+                for skip in &report.skipped {
+                    println!("  skipped: {skip}");
+                }
+                println!("approval token: {token}");
+                println!("delete with: ofg cleanup --approve {token}");
+                return Ok(());
+            }
+            let outcome = opsforge_engine::cleanup::clean(&report, approve.as_deref().unwrap_or_default(), &categories)?;
+            if json {
+                print_json(&outcome)?;
+                return Ok(());
+            }
+            println!(
+                "cleanup: deleted {} location(s), {:.2} MB, {} failure(s)",
+                outcome.deleted_items,
+                outcome.deleted_bytes as f64 / 1_048_576.0,
+                outcome.failed.len()
+            );
+            println!(
+                "  free before {:.2} GB, after {:.2} GB",
+                outcome.free_before as f64 / 1_073_741_824.0,
+                outcome.free_after as f64 / 1_073_741_824.0
+            );
+            for failure in &outcome.failed {
+                println!("  failed: {failure}");
+            }
+            Ok(())
         }
         Command::Notify { send } => {
             let cfg = WatchConfig::load_or_default();
