@@ -51,6 +51,7 @@ fn only_values() -> WatchConfig {
         retention: 20,
         protected_services: Vec::new(),
         watchdogs: Vec::new(),
+        notify: Default::default(),
     }
 }
 

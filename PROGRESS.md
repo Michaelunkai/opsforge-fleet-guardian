@@ -151,6 +151,39 @@ incidents are stored and audited, but nothing pushes them anywhere yet).
 Test totals after this milestone: **69 tests, 0 failures** (58 engine unit, 3
 rollback live, 2 watchdog live, 5 MCP protocol, 1 agent HTTP), clippy clean.
 
+## Incident notifications (fourth milestone)
+
+- `notify` module: two channels, a JSON-lines file and an HTTP(S) webhook posted
+  through `Invoke-WebRequest` (headless, `-NoProfile -NonInteractive`). A
+  delivery is called `sent` only on confirmation: the file append succeeded, or
+  the webhook answered 2xx. Nothing configured is reported as a failure, not as
+  a silent success.
+- `ofg watch` now delivers one event per incident it announces; `ofg notify`
+  shows the configured channels and `--send` posts a test event (exit 3 on a
+  failed delivery).
+- Proven end to end with a listening server in the test: the webhook channel
+  really posts `POST /hook` with our JSON body and needs a 200 answer.
+- Proven live on the machine, file channel:
+
+```
+notify file: F:\...\ofg-evidence\incidents.jsonl
+notify send -> sent file: appended one line
+watch -> 3 checked, 2 failing, 2 opened ... notify sent (twice)
+file: 3 lines
+{"kind":"test","rule_id":"test",...}
+{"kind":"incident","rule_id":"appx","severity":"medium",...}
+{"kind":"incident","rule_id":"agent-port",...}
+```
+
+Test totals: **73 tests, 0 failures** (62 engine unit, 3 rollback live, 2 watchdog
+live, 5 MCP protocol, 1 agent HTTP).
+
+**Not built yet:** driver install/restore with an automatic restore point before
+the change. `restore_points::create` exists and its capability dry run is
+verified, but no driver mutation path runs it automatically, and no driver change
+was executed on the owner's machine. That is the next milestone, and the plan is
+preview -> restore point -> approve -> apply start type -> verify -> audit -> undo.
+
 ## What is built
 
 - `crates/engine` - capture (registry, services, drivers, environment, Run keys,

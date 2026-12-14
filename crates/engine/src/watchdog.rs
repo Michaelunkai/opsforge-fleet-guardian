@@ -278,6 +278,37 @@ pub fn run_cycle(store: &mut Store, rules: &[WatchRule]) -> Result<WatchReport> 
     Ok(report)
 }
 
+/// Deliver one event per incident this cycle announced. Uses the same rule set
+/// that produced the report, so a title and severity always match the incident.
+pub fn notify_opened(
+    report: &WatchReport,
+    rules: &[WatchRule],
+    config: &crate::notify::NotifierConfig,
+) -> Vec<crate::notify::Delivery> {
+    let mut deliveries = Vec::new();
+    for id in report.opened.iter().chain(report.reopened.iter()) {
+        let Some(rule) = rules.iter().find(|rule| &rule.id == id) else {
+            continue;
+        };
+        let detail = report
+            .results
+            .iter()
+            .find(|result| &result.rule_id == id)
+            .map(|result| result.detail.clone())
+            .unwrap_or_default();
+        let event = crate::notify::Notification::for_incident(
+            &rule.id,
+            &rule.severity,
+            &rule.description_or_title(),
+            &detail,
+            true,
+        );
+        let outcome = crate::notify::publish(config, &event);
+        deliveries.extend(outcome.deliveries);
+    }
+    deliveries
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

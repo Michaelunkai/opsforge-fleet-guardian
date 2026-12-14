@@ -14,6 +14,7 @@ pub mod env;
 pub mod error;
 pub mod health;
 pub mod model;
+pub mod notify;
 pub mod registry;
 pub mod restore_points;
 pub mod rollback;

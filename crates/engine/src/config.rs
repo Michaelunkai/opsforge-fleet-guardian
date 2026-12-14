@@ -39,6 +39,8 @@ pub struct WatchConfig {
     /// Watchdogs evaluated by `ofg watch`. Empty by default: nothing is watched
     /// unless the operator says so.
     pub watchdogs: Vec<crate::watchdog::WatchRule>,
+    /// Where incidents are delivered. Empty means nothing is sent anywhere.
+    pub notify: crate::notify::NotifierConfig,
 }
 
 impl Default for WatchConfig {
@@ -55,6 +57,7 @@ impl Default for WatchConfig {
             retention: 50,
             protected_services: Vec::new(),
             watchdogs: Vec::new(),
+            notify: Default::default(),
         }
     }
 }

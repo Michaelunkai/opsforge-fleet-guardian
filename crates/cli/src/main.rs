@@ -136,6 +136,12 @@ enum Command {
         #[command(subcommand)]
         action: DriversAction,
     },
+    /// Send a test notification through the configured channels
+    Notify {
+        /// Send to the configured channels (default: report the configuration)
+        #[arg(long)]
+        send: bool,
+    },
     /// System Restore points: capability, list and create
     RestorePoints {
         /// Create a restore point with this description (needs --apply)
@@ -481,6 +487,7 @@ fn run(cli: Cli) -> Result<()> {
                 return Ok(());
             }
             let report = opsforge_engine::watchdog::run_cycle(&mut store, &cfg.watchdogs)?;
+            let deliveries = opsforge_engine::watchdog::notify_opened(&report, &cfg.watchdogs, &cfg.notify);
             if json {
                 print_json(&report)?;
                 return Ok(());
@@ -495,6 +502,14 @@ fn run(cli: Cli) -> Result<()> {
                     if line.ok { "ok  " } else { "FAIL" },
                     line.rule_id,
                     line.detail
+                );
+            }
+            for delivery in &deliveries {
+                println!(
+                    "  notify {} {}: {}",
+                    if delivery.ok { "sent " } else { "FAIL " },
+                    delivery.channel,
+                    delivery.detail
                 );
             }
             Ok(())
@@ -580,6 +595,52 @@ fn run(cli: Cli) -> Result<()> {
                     Ok(())
                 }
             }
+        }
+        Command::Notify { send } => {
+            let cfg = WatchConfig::load_or_default();
+            if !send {
+                if json {
+                    print_json(&cfg.notify)?;
+                    return Ok(());
+                }
+                println!(
+                    "notify file: {}",
+                    cfg.notify
+                        .file
+                        .as_ref()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_else(|| "<not configured>".to_string())
+                );
+                println!(
+                    "notify webhook: {}",
+                    cfg.notify.webhook_url.as_deref().unwrap_or("<not configured>")
+                );
+                println!("add a notify block to {} and re-run with --send", opsforge_engine::config::config_path().display());
+                return Ok(());
+            }
+            let report = opsforge_engine::notify::publish(
+                &cfg.notify,
+                &opsforge_engine::notify::Notification::test(),
+            );
+            if json {
+                print_json(&report)?;
+                if !report.all_ok() {
+                    std::process::exit(3);
+                }
+                return Ok(());
+            }
+            for delivery in &report.deliveries {
+                println!(
+                    "  {} {}: {}",
+                    if delivery.ok { "sent " } else { "FAIL " },
+                    delivery.channel,
+                    delivery.detail
+                );
+            }
+            if !report.all_ok() {
+                std::process::exit(3);
+            }
+            Ok(())
         }
         Command::RestorePoints { create, apply, limit } => {
             let capability = opsforge_engine::restore_points::capability();
