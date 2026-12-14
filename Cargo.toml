@@ -1,0 +1,8 @@
+[package]
+name = "opsforge"
+version = "0.1.0"
+edition = "2021"
+description = "OpsForge Fleet Guardian - AI-powered Windows fleet operations platform (foundation)"
+license = "MIT"
+
+[dependencies]
