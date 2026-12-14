@@ -55,6 +55,18 @@ enum DriversAction {
     },
     /// Compare a backup file with the live machine
     Compare { file: PathBuf },
+    /// Plan or apply a start-type restore from a backup
+    Restore {
+        file: PathBuf,
+        /// Only this driver or service
+        #[arg(long)]
+        only: Option<String>,
+        #[arg(long)]
+        dry_run: bool,
+        /// The token printed by the preview
+        #[arg(long)]
+        approve: Option<String>,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -565,6 +577,82 @@ fn run(cli: Cli) -> Result<()> {
                             driver.driver_type,
                             driver.image_path.as_deref().unwrap_or("<no image path>")
                         );
+                    }
+                    Ok(())
+                }
+                DriversAction::Restore {
+                    file,
+                    only,
+                    dry_run,
+                    approve,
+                } => {
+                    let backup = opsforge_engine::drivers::load(&file)?;
+                    let contract = SafetyContract::with_defaults();
+                    let plan = opsforge_engine::driver_ops::build_plan(
+                        &backup,
+                        &contract,
+                        only.as_deref(),
+                    );
+                    if dry_run || approve.is_none() {
+                        if json {
+                            print_json(&plan)?;
+                            return Ok(());
+                        }
+                        println!(
+                            "driver restore plan {}: {} step(s), {} refused",
+                            plan.plan_id,
+                            plan.steps.len(),
+                            plan.refused().count()
+                        );
+                        println!("approval token: {}", plan.token);
+                        for note in &plan.notes {
+                            println!("  note: {note}");
+                        }
+                        for step in &plan.steps {
+                            println!(
+                                "  {:<7} {:<24} {} -> {}{}",
+                                step.decision,
+                                step.name,
+                                step.from,
+                                step.to,
+                                step
+                                    .reason
+                                    .as_ref()
+                                    .map(|r| format!("  ({r})"))
+                                    .unwrap_or_default()
+                            );
+                        }
+                        if approve.is_none() {
+                            println!(
+                                "
+applying creates a System Restore point first. Re-run with --approve {} to apply",
+                                plan.token
+                            );
+                        }
+                        return Ok(());
+                    }
+                    let cfg = opsforge_engine::config::WatchConfig::load_or_default();
+                    let mut store = open_store(db)?;
+                    let outcome = opsforge_engine::driver_ops::apply(
+                        &mut store,
+                        &cfg,
+                        &plan,
+                        approve.as_deref().unwrap_or_default(),
+                        false,
+                    )?;
+                    if json {
+                        print_json(&outcome)?;
+                        return Ok(());
+                    }
+                    println!(
+                        "driver restore {}: applied {}, refused {}, verified {}",
+                        outcome.plan_id, outcome.applied, outcome.refused, outcome.verified
+                    );
+                    if let Some(point) = &outcome.restore_point {
+                        println!("  restore point: {point}");
+                    }
+                    if let Some(snapshot) = outcome.pre_snapshot {
+                        println!("  pre-change snapshot: {snapshot}");
                     }
                     Ok(())
                 }

@@ -184,6 +184,35 @@ verified, but no driver mutation path runs it automatically, and no driver chang
 was executed on the owner's machine. That is the next milestone, and the plan is
 preview -> restore point -> approve -> apply start type -> verify -> audit -> undo.
 
+## Driver start-type restore (fifth milestone)
+
+`driver_ops` implements the approved mutation path for driver and service start
+types: build a plan from a backup versus the live machine, gate every step
+through the safety contract, refuse protected names before anything happens,
+require the plan token, create a System Restore point, take a snapshot, apply,
+verify each start type, audit, and undo in reverse on any failure.
+
+Live preview on the machine, from a crafted backup (the machine was not changed):
+
+```
+driver restore plan drivers-1797212211-68e9ce8d: 2 step(s), 1 refused
+approval token: 68e9ce8d32145f0edc51db1ca732c850
+  allow   Spooler   manual -> disabled
+  refuse  bfe       auto -> disabled  (bfe is on the protected list: changing it
+            can lock the operator out or stop the machine)
+applying creates a System Restore point first
+```
+
+**Not verified:** the apply path end to end. No driver start type was changed on
+the owner's machine; doing that needs the owner's explicit go-ahead. What is
+proven is the gate, the plan, the refusal, the token requirement (a wrong token
+returns `approval_required`), and that a dry run touches nothing. The apply path
+is covered by the same engine primitives the rollback tests exercise on the
+registry, but it has not run against a real driver.
+
+Test totals: **76 tests, 0 failures** (65 engine unit, 3 rollback live, 2 watchdog
+live, 5 MCP protocol, 1 agent HTTP), clippy clean.
+
 ## What is built
 
 - `crates/engine` - capture (registry, services, drivers, environment, Run keys,
