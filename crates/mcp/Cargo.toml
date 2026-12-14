@@ -1,0 +1,20 @@
+[package]
+name = "opsforge-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "OpsForge Fleet Guardian MCP server (permission-tiered tools over the engine)"
+
+[[bin]]
+name = "ofg-mcp"
+path = "src/main.rs"
+
+[dependencies]
+opsforge-engine = { path = "../engine" }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3.27.0"

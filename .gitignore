@@ -1,3 +1,9 @@
 /target
+**/target/
+Cargo.lock.bak
 *.db
+*.db-shm
+*.db-wal
+/target-*
+node_modules/
 *.log
