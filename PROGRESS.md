@@ -66,6 +66,48 @@ rollback plan-...-be10d2d767bcf3a3 applied 1 step(s), 0 skipped, verified yes
 reg query ... -> The system was unable to find the specified registry value.
 ```
 
+## Watchdogs and incidents (second milestone)
+
+Built and verified in the same session, after the time machine landed:
+
+- `watchdog` module: rules of three checkable kinds (service run state, TCP
+  endpoint, path), per-rule cooldown, occurrence counting, flap detection over a
+  one-hour window, self-resolving incidents, and an audit entry on every
+  resolution. Watchdogs never fix anything: healing stays a separate approved
+  action.
+- Migration 0003 adds the `incidents` table with a partial unique index so one
+  rule can only have one open incident.
+- CLI: `ofg watch` (one cycle, `--dry-run` to evaluate only) and `ofg incidents`
+  (`--all`, `--json`). Rules live in the `watchdogs` array of `config.json`.
+- Two live integration tests (`crates/engine/tests/watchdog_live.rs`) drive a real
+  TCP listener: fail -> incident opens; fail again -> suppressed by cooldown but
+  counted; listener returns -> incident resolves; listener drops -> new incident,
+  flagged as flapping. Disabled rules are proven to be skipped.
+- Verified on the live machine with three real rules:
+
+```
+--- cycle 1 ---
+watch cycle: 3 checked, 2 failing, 2 opened, 0 suppressed by cooldown, 0 resolved
+  ok   rpcss  service RpcSs is running, expected running
+  FAIL appx  service AppXSvc is stopped, expected running
+  FAIL agent-port  127.0.0.1:8787 did not accept a connection within 300 ms
+--- cycle 2 ---
+watch cycle: 3 checked, 2 failing, 0 opened, 2 suppressed by cooldown, 0 resolved
+--- incidents ---
+[medium] open  appx: service AppXSvc should be running
+      rule appx  seen 2 times
+[medium] open  agent-port: 127.0.0.1:8787 should accept connections
+      rule agent-port  seen 2 times
+```
+
+Test totals after this milestone: **64 tests, 0 failures** (53 engine unit, 3
+rollback live, 2 watchdog live, 5 MCP protocol, 1 agent HTTP), clippy clean.
+
+Still missing from feature B: process and HTTP-probe rule kinds, escalation
+policy beyond cooldown, correlation into incidents from the event log, the
+performance lab, and any notification transport - `ofg watch` is pull, nothing
+pushes yet.
+
 ## What is built
 
 - `crates/engine` - capture (registry, services, drivers, environment, Run keys,

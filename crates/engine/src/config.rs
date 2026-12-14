@@ -36,6 +36,9 @@ pub struct WatchConfig {
     /// Extra service names the operator wants protected, on top of the
     /// built-in critical list.
     pub protected_services: Vec<String>,
+    /// Watchdogs evaluated by `ofg watch`. Empty by default: nothing is watched
+    /// unless the operator says so.
+    pub watchdogs: Vec<crate::watchdog::WatchRule>,
 }
 
 impl Default for WatchConfig {
@@ -51,6 +54,7 @@ impl Default for WatchConfig {
             watch_scheduled_tasks: true,
             retention: 50,
             protected_services: Vec::new(),
+            watchdogs: Vec::new(),
         }
     }
 }

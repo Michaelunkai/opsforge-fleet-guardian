@@ -19,6 +19,7 @@ use crate::timefmt;
 const MIGRATIONS: &[(i64, &str)] = &[
     (1, include_str!("../migrations/0001_init.sql")),
     (2, include_str!("../migrations/0002_plans.sql")),
+    (3, include_str!("../migrations/0003_incidents.sql")),
 ];
 
 pub struct Store {
@@ -371,6 +372,139 @@ impl Store {
     }
 }
 
+impl Store {
+    pub fn open_incident(&self, rule_id: &str) -> Result<Option<crate::watchdog::Incident>> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT id, rule_id, title, severity, state, first_seen, last_seen, resolved_at,
+                        occurrences, flaps, last_notified, detail
+                 FROM incidents WHERE rule_id = ?1 AND state = 'open'",
+                params![rule_id],
+                map_incident,
+            )
+            .optional()
+            .map_err(|e| OfgError::store(e.to_string()))?;
+        Ok(row)
+    }
+
+    pub fn open_incident_row(
+        &mut self,
+        rule: &crate::watchdog::WatchRule,
+        detail: &str,
+        now: i64,
+    ) -> Result<i64> {
+        // A rule that reopened within the last hour is flapping, and the count
+        // travels with the incident so an operator sees it immediately.
+        let recent: i64 = self
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM incidents
+                 WHERE rule_id = ?1 AND state = 'resolved' AND resolved_at >= ?2",
+                params![rule.id, now - 3600],
+                |row| row.get(0),
+            )
+            .map_err(|e| OfgError::store(e.to_string()))?;
+        self.conn
+            .execute(
+                "INSERT INTO incidents
+                   (rule_id, title, severity, state, first_seen, last_seen, occurrences, flaps,
+                    last_notified, detail)
+                 VALUES (?1, ?2, ?3, 'open', ?4, ?4, 1, ?5, ?4, ?6)",
+                params![
+                    rule.id,
+                    rule.description_or_title(),
+                    rule.severity,
+                    now,
+                    recent,
+                    detail
+                ],
+            )
+            .map_err(|e| OfgError::store(format!("open incident for {}: {e}", rule.id)))?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn touch_incident(&mut self, rule_id: &str, detail: &str, now: i64) -> Result<()> {
+        self.conn
+            .execute(
+                "UPDATE incidents
+                 SET last_seen = ?2, occurrences = occurrences + 1, detail = ?3
+                 WHERE rule_id = ?1 AND state = 'open'",
+                params![rule_id, now, detail],
+            )
+            .map_err(|e| OfgError::store(format!("touch incident {rule_id}: {e}")))?;
+        Ok(())
+    }
+
+    pub fn mark_notified(&mut self, rule_id: &str, now: i64) -> Result<()> {
+        self.conn
+            .execute(
+                "UPDATE incidents SET last_notified = ?2 WHERE rule_id = ?1 AND state = 'open'",
+                params![rule_id, now],
+            )
+            .map_err(|e| OfgError::store(e.to_string()))?;
+        Ok(())
+    }
+
+    pub fn resolve_incident(&mut self, rule_id: &str, now: i64) -> Result<()> {
+        self.conn
+            .execute(
+                "UPDATE incidents SET state = 'resolved', resolved_at = ?2, detail = 'recovered'
+                 WHERE rule_id = ?1 AND state = 'open'",
+                params![rule_id, now],
+            )
+            .map_err(|e| OfgError::store(e.to_string()))?;
+        self.append_audit(NewAuditEntry::new(
+            "engine",
+            "incident.resolve",
+            rule_id,
+            serde_json::json!({"at": now}),
+        ))?;
+        Ok(())
+    }
+
+    pub fn incidents(&self, only_open: bool, limit: usize) -> Result<Vec<crate::watchdog::Incident>> {
+        let sql = if only_open {
+            "SELECT id, rule_id, title, severity, state, first_seen, last_seen, resolved_at,
+                    occurrences, flaps, last_notified, detail
+             FROM incidents WHERE state = 'open' ORDER BY last_seen DESC LIMIT ?1"
+        } else {
+            "SELECT id, rule_id, title, severity, state, first_seen, last_seen, resolved_at,
+                    occurrences, flaps, last_notified, detail
+             FROM incidents ORDER BY last_seen DESC LIMIT ?1"
+        };
+        let mut statement = self
+            .conn
+            .prepare(sql)
+            .map_err(|e| OfgError::store(e.to_string()))?;
+        let rows = statement
+            .query_map(params![limit as i64], map_incident)
+            .map_err(|e| OfgError::store(e.to_string()))?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(|e| OfgError::store(e.to_string()))?);
+        }
+        Ok(out)
+    }
+}
+
+fn map_incident(row: &rusqlite::Row<'_>) -> rusqlite::Result<crate::watchdog::Incident> {
+    Ok(crate::watchdog::Incident {
+        id: row.get(0)?,
+        rule_id: row.get(1)?,
+        title: row.get(2)?,
+        severity: row.get(3)?,
+        state: row.get(4)?,
+        first_seen: row.get(5)?,
+        last_seen: row.get(6)?,
+        resolved_at: row.get(7)?,
+        occurrences: row.get(8)?,
+        flaps: row.get(9)?,
+        last_notified: row.get(10)?,
+        detail: row.get(11)?,
+    })
+}
+
 #[cfg(test)]
 mod store_tests {
     use super::*;
@@ -389,12 +523,12 @@ mod store_tests {
         let path = dir.path().join("fleet.db");
         {
             let store = Store::open(&path).expect("open");
-            assert_eq!(store.schema_version().expect("version"), 2);
+            assert_eq!(store.schema_version().expect("version"), 3);
         }
         let mut store = Store::open(&path).expect("reopen");
-        assert_eq!(store.schema_version().expect("version"), 2);
+        assert_eq!(store.schema_version().expect("version"), 3);
         store.migrate().expect("re-running migrations is a no-op");
-        assert_eq!(store.schema_version().expect("version"), 2);
+        assert_eq!(store.schema_version().expect("version"), 3);
     }
 
     #[test]

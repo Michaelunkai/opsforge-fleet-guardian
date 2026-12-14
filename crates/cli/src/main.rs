@@ -105,6 +105,20 @@ enum Command {
     },
     /// Explainable 0-100 health score
     Health,
+    /// Run the configured watchdogs once and record incidents
+    Watch {
+        /// Only evaluate, do not write incidents
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// List incidents opened by watchdogs
+    Incidents {
+        /// Include resolved incidents
+        #[arg(long)]
+        all: bool,
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+    },
 }
 
 fn main() {
@@ -402,6 +416,82 @@ fn run(cli: Cli) -> Result<()> {
                     entry.subject,
                     entry.actor
                 );
+            }
+            Ok(())
+        }
+        Command::Watch { dry_run } => {
+            let mut store = open_store(db)?;
+            let cfg = WatchConfig::load_or_default();
+            if cfg.watchdogs.is_empty() {
+                println!(
+                    "no watchdogs configured: add a watchdogs array to {}",
+                    opsforge_engine::config::config_path().display()
+                );
+                println!(
+                    "example rule: {{\"id\":\"spooler\",\"kind\":\"service\",\"name\":\"Spooler\",\"running\":true}}"
+                );
+                return Ok(());
+            }
+            if dry_run {
+                for rule in cfg.watchdogs.iter().filter(|r| r.enabled) {
+                    let result = opsforge_engine::watchdog::evaluate(rule);
+                    println!(
+                        "  {} {}  {}",
+                        if result.ok { "ok  " } else { "FAIL" },
+                        rule.id,
+                        result.detail
+                    );
+                }
+                return Ok(());
+            }
+            let report = opsforge_engine::watchdog::run_cycle(&mut store, &cfg.watchdogs)?;
+            if json {
+                print_json(&report)?;
+                return Ok(());
+            }
+            println!(
+                "watch cycle: {} checked, {} failing, {} opened, {} suppressed by cooldown, {} resolved",
+                report.checked, report.failed, report.opened.len(), report.suppressed.len(), report.resolved.len()
+            );
+            for line in &report.results {
+                println!(
+                    "  {} {}  {}",
+                    if line.ok { "ok  " } else { "FAIL" },
+                    line.rule_id,
+                    line.detail
+                );
+            }
+            Ok(())
+        }
+        Command::Incidents { all, limit } => {
+            let store = open_store(db)?;
+            let incidents = store.incidents(!all, limit)?;
+            if json {
+                print_json(&incidents)?;
+                return Ok(());
+            }
+            if incidents.is_empty() {
+                println!("no incidents: run `ofg watch` after adding watchdogs to the config");
+                return Ok(());
+            }
+            for incident in incidents {
+                println!(
+                    "[{}] {}  {}",
+                    incident.severity, incident.state, incident.title
+                );
+                println!(
+                    "      rule {}  seen {} times, first {} , last {}{}",
+                    incident.rule_id,
+                    incident.occurrences,
+                    timefmt::local_human(incident.first_seen),
+                    timefmt::local_human(incident.last_seen),
+                    if incident.flaps > 0 {
+                        format!("  flapping ({} reopen(s) in the last hour)", incident.flaps)
+                    } else {
+                        String::new()
+                    }
+                );
+                println!("      {}", incident.detail);
             }
             Ok(())
         }

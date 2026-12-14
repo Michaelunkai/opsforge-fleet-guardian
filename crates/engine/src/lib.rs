@@ -21,6 +21,7 @@ pub mod startup;
 pub mod store;
 pub mod sys;
 pub mod tasks;
+pub mod watchdog;
 pub mod timefmt;
 
 pub use error::{ErrorReport, OfgError, Result};

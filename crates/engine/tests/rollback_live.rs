@@ -50,6 +50,7 @@ fn only_values() -> WatchConfig {
         watch_scheduled_tasks: false,
         retention: 20,
         protected_services: Vec::new(),
+        watchdogs: Vec::new(),
     }
 }
 
