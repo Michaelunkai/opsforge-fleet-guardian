@@ -1,0 +1,50 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  windows:
+    name: build, lint and test (windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build (all targets)
+        run: cargo build --workspace --all-targets --locked
+
+      - name: Clippy (deny warnings)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace --no-fail-fast --locked
+
+      - name: Smoke - CLI answers and captures a snapshot
+        run: |
+          $db = Join-Path $env:RUNNER_TEMP "ci.db"
+          $env:OFG_DB = $db
+          $env:OFG_DATA_DIR = $env:RUNNER_TEMP
+          cargo run --quiet -p opsforge-cli --bin ofg -- snapshot --label "ci smoke"
+          cargo run --quiet -p opsforge-cli --bin ofg -- snapshots --limit 3
+          cargo run --quiet -p opsforge-cli --bin ofg -- health
+          cargo run --quiet -p opsforge-cli --bin ofg -- audit --verify --limit 3
+        shell: pwsh
