@@ -126,7 +126,7 @@ impl OfgError {
             Self::Capture { origin, message } => (
                 format!("could not capture {origin}"),
                 message.clone(),
-                "re-run `ofg snapshot`; the snapshot still lists the sources that succeeded".to_string(),
+                "re-run the command; the failing source is named above and everything else still worked".to_string(),
             ),
             Self::SafetyRefused(m) => (
                 "the safety contract refused this action".to_string(),

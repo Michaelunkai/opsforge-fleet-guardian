@@ -38,6 +38,26 @@ struct Cli {
 }
 
 #[derive(Subcommand, Debug)]
+enum DriversAction {
+    /// Write a JSON backup of every driver on this machine
+    Backup {
+        /// Where to write it (default: <data dir>\driver-backups\<timestamp>.json)
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// List drivers, newest data from the live machine
+    List {
+        /// Only names containing this text
+        #[arg(long)]
+        contains: Option<String>,
+        #[arg(long, default_value_t = 25)]
+        limit: usize,
+    },
+    /// Compare a backup file with the live machine
+    Compare { file: PathBuf },
+}
+
+#[derive(Subcommand, Debug)]
 enum Command {
     /// Capture the machine state into a new snapshot
     Snapshot {
@@ -110,6 +130,22 @@ enum Command {
         /// Only evaluate, do not write incidents
         #[arg(long)]
         dry_run: bool,
+    },
+    /// Driver inventory, backups and drift against a backup
+    Drivers {
+        #[command(subcommand)]
+        action: DriversAction,
+    },
+    /// System Restore points: capability, list and create
+    RestorePoints {
+        /// Create a restore point with this description (needs --apply)
+        #[arg(long)]
+        create: Option<String>,
+        /// Actually create it; without this the command only reports capability
+        #[arg(long)]
+        apply: bool,
+        #[arg(long, default_value_t = 10)]
+        limit: usize,
     },
     /// List incidents opened by watchdogs
     Incidents {
@@ -459,6 +495,134 @@ fn run(cli: Cli) -> Result<()> {
                     if line.ok { "ok  " } else { "FAIL" },
                     line.rule_id,
                     line.detail
+                );
+            }
+            Ok(())
+        }
+        Command::Drivers { action } => {
+            match action {
+                DriversAction::Backup { out } => {
+                    let backup = opsforge_engine::drivers::collect();
+                    let path = out.unwrap_or_else(|| {
+                        let stamp = timefmt::now_unix();
+                        opsforge_engine::config::data_dir()
+                            .join("driver-backups")
+                            .join(format!("drivers-{stamp}.json"))
+                    });
+                    opsforge_engine::drivers::save(&backup, &path)?;
+                    if json {
+                        print_json(&backup)?;
+                        return Ok(());
+                    }
+                    println!(
+                        "driver backup: {} drivers -> {}",
+                        backup.driver_count,
+                        path.display()
+                    );
+                    for warning in &backup.warnings {
+                        println!("  warning: {warning}");
+                    }
+                    Ok(())
+                }
+                DriversAction::List { contains, limit } => {
+                    let backup = opsforge_engine::drivers::collect();
+                    let needle = contains.unwrap_or_default().to_ascii_lowercase();
+                    let shown: Vec<_> = backup
+                        .drivers
+                        .iter()
+                        .filter(|d| {
+                            needle.is_empty()
+                                || d.name.to_ascii_lowercase().contains(&needle)
+                                || d.display.to_ascii_lowercase().contains(&needle)
+                        })
+                        .take(limit)
+                        .collect();
+                    if json {
+                        print_json(&shown)?;
+                        return Ok(());
+                    }
+                    println!("{} drivers on this machine (showing {})", backup.driver_count, shown.len());
+                    for driver in shown {
+                        println!(
+                            "  {:<28} {:<10} {:<18} {}",
+                            driver.name,
+                            driver.start_type,
+                            driver.driver_type,
+                            driver.image_path.as_deref().unwrap_or("<no image path>")
+                        );
+                    }
+                    Ok(())
+                }
+                DriversAction::Compare { file } => {
+                    let backup = opsforge_engine::drivers::load(&file)?;
+                    let drift = opsforge_engine::drivers::compare(&backup);
+                    if json {
+                        print_json(&drift)?;
+                        return Ok(());
+                    }
+                    if drift.is_empty() {
+                        println!(
+                            "no drift: the live machine matches the backup from {}",
+                            timefmt::local_human(backup.created_at)
+                        );
+                        return Ok(());
+                    }
+                    println!("{} difference(s) against the backup:", drift.len());
+                    for entry in &drift {
+                        println!(
+                            "  {:<10} {:<28} backup {} live {}",
+                            entry.kind,
+                            entry.name,
+                            entry.in_backup.as_deref().unwrap_or("<absent>"),
+                            entry.live.as_deref().unwrap_or("<absent>")
+                        );
+                    }
+                    Ok(())
+                }
+            }
+        }
+        Command::RestorePoints { create, apply, limit } => {
+            let capability = opsforge_engine::restore_points::capability();
+            if let Some(description) = create {
+                if !apply {
+                    if json {
+                        print_json(&capability)?;
+                        return Ok(());
+                    }
+                    println!(
+                        "would create a restore point: {}",
+                        if capability.can_create { "allowed on this machine" } else { "refused" }
+                    );
+                    println!("  elevated: {}", capability.elevated);
+                    println!("  system restore enabled: {}", capability.system_restore_enabled);
+                    for note in &capability.notes {
+                        println!("  note: {note}");
+                    }
+                    println!("re-run with --apply to create it");
+                    return Ok(());
+                }
+                let message = opsforge_engine::restore_points::create(&description)?;
+                println!("{message}");
+                return Ok(());
+            }
+            let points = opsforge_engine::restore_points::list(limit)?;
+            if json {
+                print_json(&points)?;
+                return Ok(());
+            }
+            println!(
+                "restore points: {} (elevated {}, system restore enabled {})",
+                points.len(),
+                capability.elevated,
+                capability.system_restore_enabled
+            );
+            for note in &capability.notes {
+                println!("  note: {note}");
+            }
+            for point in points {
+                println!(
+                    "  #{:<6} {:<40} {}",
+                    point.sequence, point.description, point.created_at
                 );
             }
             Ok(())

@@ -108,6 +108,49 @@ policy beyond cooldown, correlation into incidents from the event log, the
 performance lab, and any notification transport - `ofg watch` is pull, nothing
 pushes yet.
 
+## Drivers and restore points (third milestone)
+
+- `drivers` module: a backup is a versioned JSON document holding every driver
+  service with its image path, start type, driver kind and delayed-start flag,
+  plus machine name and capture time. Save, load (schema-checked) and compare
+  against the live machine. Still no binary backup and no install/rollback: the
+  start type is what the time machine restores, the `.sys` file stays the
+  operator's decision.
+- `restore_points` module: capability (elevation plus System Restore policy),
+  listing through `Get-ComputerRestorePoint`, and creation through
+  `Checkpoint-Computer` behind an explicit `--apply`. Powershell always runs
+  with `-NoProfile -NonInteractive`, so no window and no profile side effects.
+- CLI: `ofg drivers backup|list|compare` and `ofg restore-points [--create X --apply]`.
+
+Verified on the live machine:
+
+```
+driver backup: 488 drivers -> F:\backup\windowsapps\installed\ofg-evidence\drivers.json
+  warning: 59 service entries had no readable Start value and were skipped
+file size: 135280 bytes
+  NVHDA               manual  kernel-driver  \SystemRoot\system32\drivers\nvhda64v.sys
+  nvvad_WaveExtensible manual kernel-driver  \SystemRoot\system32\drivers\nvvad64v.sys
+compare against the backup -> no drift
+
+restore points: 2 (elevated true, system restore enabled true)
+  note: automatic restore points are off (RPSessionInterval = 0); manual points still work
+  #577  pcx before fixes 2026-12-14
+  #576  Manual Restore Point 2026-12-14 01:41
+create dry run: would create a restore point, allowed on this machine, needs --apply
+```
+
+**Not verified:** actually creating a restore point. The dry run proves the
+capability check and the policy read; `Checkpoint-Computer` itself was not run,
+because it changes the machine and that is the owner's call. PROGRESS will say
+so until it runs once on purpose.
+
+**Still missing:** driver binary backup and install/rollback, problem-device
+inventory, and a notification transport for incidents (`ofg watch` is pull; the
+incidents are stored and audited, but nothing pushes them anywhere yet).
+
+Test totals after this milestone: **69 tests, 0 failures** (58 engine unit, 3
+rollback live, 2 watchdog live, 5 MCP protocol, 1 agent HTTP), clippy clean.
+
 ## What is built
 
 - `crates/engine` - capture (registry, services, drivers, environment, Run keys,
